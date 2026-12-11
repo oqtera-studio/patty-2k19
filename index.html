@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#120a1c">
+<meta name="description" content="Patty 2K19 — ламповый симулятор ночной вписки 2019 года. OQTERA DIGITAL STUDIO.">
+<title>Patty 2K19 — OQTERA DIGITAL STUDIO</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<main id="start" class="screen">
+  <div class="bokeh" aria-hidden="true"></div>
+  <div class="start-inner">
+    <h1 class="logo" aria-label="Patty 2K19">
+      <span class="logo-patty">Patty</span>
+      <span class="logo-year">2K19</span>
+    </h1>
+    <div class="by">by OQTERA DIGITAL STUDIO</div>
+
+    <form id="enterForm" autocomplete="off">
+      <label for="nick">Твой ник</label>
+      <input id="nick" type="text" maxlength="14" inputmode="text" autocapitalize="off" spellcheck="false" placeholder="Как тебя звать?">
+      <button class="enter" type="submit">Войти в комнату</button>
+    </form>
+
+    <p class="hint">Звук включится после входа. Лучше в наушниках 🎧</p>
+  </div>
+</main>
+
+<section id="game" class="hidden">
+  <header id="hud">
+    <span id="zone" class="chip-hud">🏠 Комната</span>
+    <span class="brand">Patty 2K19</span>
+    <span id="count" class="chip-hud">👥 1/7</span>
+  </header>
+
+  <div id="stage">
+    <canvas id="cv" width="360" height="600"></canvas>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <div id="sayPanel" class="hidden">
+    <div id="chips"></div>
+    <form id="sayForm" autocomplete="off">
+      <input id="sayInput" type="text" maxlength="80" placeholder="Что скажешь?" enterkeyhint="send">
+      <button type="submit" class="send" aria-label="Отправить">➤</button>
+      <button type="button" id="sayClose" class="close" aria-label="Закрыть">✕</button>
+    </form>
+  </div>
+
+  <nav id="bar" aria-label="Действия">
+    <button data-act="say"><span class="ico">💬</span><span class="lbl">Сказать</span></button>
+    <button data-act="drink"><span class="ico">🥤</span><span class="lbl">Выпить</span></button>
+    <button data-act="smoke"><span class="ico">🚬</span><span class="lbl">Покурить</span></button>
+    <button data-act="door"><span class="ico">🚪</span><span class="lbl">Дверь</span></button>
+    <button data-act="dance"><span class="ico">💃</span><span class="lbl">Танцы</span></button>
+    <button data-act="laugh"><span class="ico">😂</span><span class="lbl">Смех</span></button>
+    <button data-act="vibe"><span class="ico">✨</span><span class="lbl">Вайб</span></button>
+    <button data-act="sound" id="soundBtn"><span class="ico">🔊</span><span class="lbl">Бит</span></button>
+  </nav>
+</section>
+
+<noscript><p style="color:#fff;text-align:center;padding:24px">Для игры нужен включённый JavaScript.</p></noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
