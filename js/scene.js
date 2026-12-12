@@ -1,13 +1,22 @@
 // Сцена: статический слой (кэшируется), мерцающие детали и освещение.
 // Порядок кадра: drawBackground -> персонажи/частицы -> drawLighting.
 
-import { WORLD, LAYOUT, TABLE, LAMP, SPEAKER, mulberry32, clamp } from './config.js';
+import { WORLD, LAYOUT, TABLE, LAMP, SPEAKER, GUITAR, mulberry32, clamp } from './config.js';
 
 const SS = 2; // суперсэмплинг статического слоя
 let layer = null;
 const cityWindows = [];
 const beacons = [];
 const bulbs = [];
+const ROAD_Y1 = 77;   // улица за перилами: полоса, по которой едут машины
+const ROAD_Y2 = 84;
+const LANES = [79.6, 82.2];
+const cars = [];
+let plane = null;
+let lastT = 0;
+let windowTimer = 2;
+let planeTimer = 18;
+let guitarPluckAt = -99;
 
 const rr = (c, x, y, w, h, r) => {
   c.beginPath();
@@ -76,6 +85,8 @@ function drawSky(c, rnd) {
             speed: 0.3 + rnd() * 1.2,
             steady: rnd() < 0.6,
             warm: rnd() < 0.75,
+            a: 0.85,        // текущая яркость постоянных окон (иногда они гаснут и зажигаются)
+            target: 0.85,
           });
         }
       }
@@ -86,6 +97,21 @@ function drawSky(c, rnd) {
       beacons.push({ x: x + w / 2 + 0.5, y: top - 7, phase: rnd() * 3 });
     }
     x += w + 2 + rnd() * 3;
+  }
+
+  // улица у подножия домов: по ней едут огоньки машин (см. drawTraffic)
+  c.fillStyle = '#07081c';
+  c.fillRect(0, ROAD_Y1, WORLD.w, ROAD_Y2 - ROAD_Y1);
+  c.fillStyle = 'rgba(255,190,110,0.18)';
+  c.fillRect(0, ROAD_Y1, WORLD.w, 0.8);
+  for (let lx = 14; lx < WORLD.w; lx += 38) {
+    const g = c.createRadialGradient(lx, ROAD_Y1 - 0.5, 0, lx, ROAD_Y1 - 0.5, 7);
+    g.addColorStop(0, 'rgba(255,196,120,0.5)');
+    g.addColorStop(1, 'rgba(255,196,120,0)');
+    c.fillStyle = g;
+    c.fillRect(lx - 7, ROAD_Y1 - 7.5, 14, 14);
+    c.fillStyle = '#ffd89a';
+    c.fillRect(lx - 0.5, ROAD_Y1 - 1, 1.2, 1.2);
   }
 }
 
@@ -319,6 +345,53 @@ function drawRoom(c, rnd) {
     c.restore();
   }
 
+  // гитара в правом нижнем углу (струны рисуются отдельно, они дрожат после щипка)
+  {
+    const gx = GUITAR.x;
+    // тень
+    c.fillStyle = 'rgba(0,0,0,0.32)';
+    c.beginPath(); c.arc(gx + 4, 564, 20, 0, 7); c.fill();
+    c.beginPath(); c.arc(gx + 4, 538, 15, 0, 7); c.fill();
+    c.fillRect(gx - 1, 455, 8, 80);
+    // контур корпуса
+    c.fillStyle = '#4a2408';
+    c.beginPath(); c.arc(gx, 560, 20.5, 0, 7); c.fill();
+    c.beginPath(); c.arc(gx, 534, 15.5, 0, 7); c.fill();
+    c.fillRect(gx - 13, 534, 26, 26);
+    // дерево
+    const wood = c.createLinearGradient(gx - 20, 0, gx + 20, 0);
+    wood.addColorStop(0, '#9a5420');
+    wood.addColorStop(0.5, '#d6832f');
+    wood.addColorStop(1, '#9a5420');
+    c.fillStyle = wood;
+    c.beginPath(); c.arc(gx, 560, 19, 0, 7); c.fill();
+    c.beginPath(); c.arc(gx, 534, 14, 0, 7); c.fill();
+    c.fillRect(gx - 12, 534, 24, 26);
+    // розетка и порожек
+    c.fillStyle = '#150a05';
+    c.beginPath(); c.arc(gx, 552, 6.5, 0, 7); c.fill();
+    c.strokeStyle = '#3a1a08';
+    c.lineWidth = 1.4;
+    c.beginPath(); c.arc(gx, 552, 8.2, 0, 7); c.stroke();
+    c.fillStyle = '#2a1408';
+    c.fillRect(gx - 8, 568.5, 16, 3.5);
+    // гриф
+    c.fillStyle = '#5a3a22';
+    c.fillRect(gx - 3.5, 464, 7, 74);
+    c.fillStyle = '#2c1a10';
+    c.fillRect(gx - 3, 468, 6, 66);
+    c.fillStyle = '#b9a98a';
+    for (let i = 0; i < 10; i++) c.fillRect(gx - 3, 472 + i * 6, 6, 0.7);
+    // головка грифа и колки
+    c.fillStyle = '#3a2416';
+    rr(c, gx - 5.5, 452, 11, 14, 2); c.fill();
+    c.fillStyle = '#d8d2c0';
+    for (let i = 0; i < 3; i++) {
+      c.beginPath(); c.arc(gx - 7, 456 + i * 4.2, 1.3, 0, 7); c.fill();
+      c.beginPath(); c.arc(gx + 7, 456 + i * 4.2, 1.3, 0, 7); c.fill();
+    }
+  }
+
   // провод гирлянды + лампочки
   c.strokeStyle = '#12261b';
   c.lineWidth = 1.2;
@@ -335,7 +408,7 @@ function drawRoom(c, rnd) {
       const u = i / 9;
       const px = (1 - u) * (1 - u) * x0 + 2 * (1 - u) * u * cx1 + u * u * x1;
       const py = (1 - u) * (1 - u) * y0 + 2 * (1 - u) * u * cy1 + u * u * y1;
-      bulbs.push({ x: px, y: py + 4, phase: rnd() * 6.28, hue: bulbs.length % 4 });
+      bulbs.push({ x: px, y: py + 4, phase: rnd() * 6.28, hue: bulbs.length % 4, i: bulbs.length });
     }
   }
 }
@@ -364,13 +437,120 @@ const BULB_COLORS = [
   [255, 160, 80],
 ];
 const BEAT_HZ = 76 / 60;
+const BLOBS = [
+  { cx: 110, cy: 300, ax: 46, ay: 30, sp: 0.21, ph: 0.0, rgb: [255, 110, 170], r: 78 },
+  { cx: 250, cy: 330, ax: 40, ay: 36, sp: 0.17, ph: 2.1, rgb: [120, 200, 255], r: 70 },
+  { cx: 180, cy: 450, ax: 60, ay: 28, sp: 0.13, ph: 4.0, rgb: [255, 190, 110], r: 90 },
+  { cx: 70, cy: 420, ax: 24, ay: 40, sp: 0.25, ph: 1.2, rgb: [190, 130, 255], r: 60 },
+];
+
+// Живой город: окна иногда гаснут и зажигаются, по улице едут машины, редко пролетает самолёт
+function stepCity(dt) {
+  for (const w of cityWindows) {
+    if (w.steady) w.a += (w.target - w.a) * Math.min(1, dt * 3);
+  }
+  windowTimer -= dt;
+  if (windowTimer <= 0) {
+    windowTimer = 0.7 + Math.random() * 2.2;
+    for (let tries = 0; tries < 8 && cityWindows.length; tries++) {
+      const w = cityWindows[(Math.random() * cityWindows.length) | 0];
+      if (w.steady) {
+        w.target = w.target > 0.5 ? 0.04 : 0.85;
+        break;
+      }
+    }
+  }
+
+  if (cars.length < 7 && Math.random() < dt * 1.1) {
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    cars.push({
+      x: dir > 0 ? -6 : WORLD.w + 6,
+      lane: dir > 0 ? 0 : 1,
+      dir,
+      v: 16 + Math.random() * 26,
+    });
+  }
+  for (let i = cars.length - 1; i >= 0; i--) {
+    const c = cars[i];
+    c.x += c.dir * c.v * dt;
+    if (c.x < -14 || c.x > WORLD.w + 14) cars.splice(i, 1);
+  }
+
+  planeTimer -= dt;
+  if (!plane && planeTimer <= 0) {
+    plane = { x: -8, y: 8 + Math.random() * 26, v: 12 + Math.random() * 8 };
+    planeTimer = 45 + Math.random() * 45;
+  }
+  if (plane) {
+    plane.x += plane.v * dt;
+    if (plane.x > WORLD.w + 10) plane = null;
+  }
+}
+
+function drawTraffic(ctx, t) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const c of cars) {
+    const y = LANES[c.lane];
+    const front = c.x + c.dir * 2.2;
+    const back = c.x - c.dir * 2.2;
+    glow(ctx, front, y, 6, [255, 240, 200], 0.55);
+    glow(ctx, back, y, 5, [255, 50, 40], 0.4);
+    ctx.fillStyle = 'rgba(255,248,220,0.95)';
+    ctx.fillRect(front - 0.8, y - 0.7, 1.6, 1.4);
+    ctx.fillStyle = 'rgba(255,70,60,0.9)';
+    ctx.fillRect(back - 0.7, y - 0.6, 1.4, 1.2);
+  }
+  if (plane) {
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.fillRect(plane.x, plane.y, 1.4, 1.4);
+    if (Math.sin(t * 6) > 0.6) {
+      glow(ctx, plane.x - 2, plane.y, 6, [255, 60, 60], 0.7);
+    }
+  }
+  ctx.restore();
+}
+
+// Дрожание струн после щипка
+export function pluckGuitar(t) {
+  guitarPluckAt = t;
+}
+
+function drawGuitarStrings(ctx, t) {
+  const amp = 1.8 * Math.exp(-(t - guitarPluckAt) * 3.2);
+  const ys = [466, 480, 494, 508, 522, 538, 554, 570];
+  for (let i = 0; i < 6; i++) {
+    const x0 = GUITAR.x - 2.5 + i;
+    ctx.strokeStyle = i < 3 ? 'rgba(235,228,205,0.75)' : 'rgba(210,190,140,0.8)';
+    ctx.lineWidth = 0.5 + (5 - i) * 0.06;
+    ctx.beginPath();
+    for (let k = 0; k < ys.length; k++) {
+      const u = (ys[k] - 466) / 104;
+      const off = amp > 0.02 ? amp * Math.sin(Math.PI * u) * Math.sin(t * (46 + i * 9)) : 0;
+      const x = x0 + (i - 2.5) * 0.35 * u + off;
+      if (k === 0) ctx.moveTo(x, ys[k]); else ctx.lineTo(x, ys[k]);
+    }
+    ctx.stroke();
+  }
+}
+
+// Мерцание лампочки: медленная бегущая волна вдоль провода плюс индивидуальный огонёк
+function bulbLevel(b, t) {
+  const wave = 0.5 + 0.5 * Math.sin(t * 1.5 - b.i * 0.6);
+  return clamp(0.42 + 0.3 * Math.sin(t * 2.1 + b.phase) + 0.28 * wave, 0.15, 1);
+}
 
 export function drawBackground(ctx, t) {
+  const dt = clamp(t - lastT, 0, 0.1);
+  lastT = t;
+  stepCity(dt);
+
   ctx.drawImage(layer, 0, 0, WORLD.w, WORLD.h);
 
   // окна города
   for (const w of cityWindows) {
-    const a = w.steady ? 0.85 : 0.2 + 0.8 * (0.5 + 0.5 * Math.sin(t * w.speed + w.phase));
+    const a = w.steady ? w.a : 0.2 + 0.8 * (0.5 + 0.5 * Math.sin(t * w.speed + w.phase));
+    if (a < 0.02) continue;
     ctx.fillStyle = w.warm ? `rgba(255,217,138,${a})` : `rgba(159,208,255,${a})`;
     ctx.fillRect(w.x, w.y, 3, 4);
   }
@@ -379,6 +559,8 @@ export function drawBackground(ctx, t) {
     ctx.fillStyle = `rgba(255,60,60,${a})`;
     ctx.fillRect(b.x - 1, b.y - 1, 2, 2);
   }
+  drawTraffic(ctx, t);
+  drawGuitarStrings(ctx, t);
 
   const beat = Math.max(0, Math.cos(t * Math.PI * 2 * BEAT_HZ)) ** 6;
 
@@ -408,21 +590,22 @@ export function drawBackground(ctx, t) {
   ctx.globalCompositeOperation = 'lighter';
   for (const b of bulbs) {
     const col = BULB_COLORS[b.hue];
-    const tw = 0.55 + 0.45 * Math.sin(t * 2.2 + b.phase);
-    glow(ctx, b.x, b.y, 11, col, 0.45 * tw);
+    const lv = bulbLevel(b, t);
+    glow(ctx, b.x, b.y, 11, col, 0.45 * lv);
+    glow(ctx, b.x, b.y + 6, 28, col, 0.07 * lv); // мягкий отблеск на стене и полу
   }
   ctx.restore();
   for (const b of bulbs) {
     const col = BULB_COLORS[b.hue];
-    const tw = 0.6 + 0.4 * Math.sin(t * 2.2 + b.phase);
-    ctx.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${0.55 + 0.45 * tw})`;
+    const lv = bulbLevel(b, t);
+    ctx.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${0.5 + 0.5 * lv})`;
     ctx.beginPath(); ctx.arc(b.x, b.y, 2.3, 0, 7); ctx.fill();
   }
 }
 
 export function drawLighting(ctx, t, mood) {
   const { w, h } = WORLD;
-  const flicker = 0.92 + 0.08 * Math.sin(t * 3.1) * Math.sin(t * 1.3);
+  const flicker = 0.94 + 0.04 * Math.sin(t * 3.1) * Math.sin(t * 1.3) + 0.03 * Math.sin(t * 11.7 + Math.sin(t * 0.7) * 3);
   const beat = Math.max(0, Math.cos(t * Math.PI * 2 * BEAT_HZ)) ** 6;
 
   // --- комната: тёплый полумрак ---
@@ -438,6 +621,12 @@ export function drawLighting(ctx, t, mood) {
   glow(ctx, SPEAKER.x + 16, SPEAKER.y + 30, 100, [160, 120, 255], 0.10 + 0.08 * beat);
   glow(ctx, TABLE.x + 38, TABLE.y + 36, 90, [255, 190, 120], 0.10);
   glow(ctx, 170, 420, 150, [255, 120, 90], 0.06);
+  // плывущие цветные отблески гирлянды на стенах и полу, слегка пульсируют в такт
+  for (const b of BLOBS) {
+    const x = b.cx + b.ax * Math.sin(t * b.sp * 2 + b.ph);
+    const y = b.cy + b.ay * Math.cos(t * b.sp * 2.6 + b.ph);
+    glow(ctx, x, y, b.r, b.rgb, 0.05 + 0.025 * Math.sin(t * 0.9 + b.ph * 2) + 0.03 * beat);
+  }
   ctx.globalCompositeOperation = 'source-over';
   const v = ctx.createRadialGradient(180, 400, 120, 180, 400, 400);
   v.addColorStop(0, 'rgba(10,4,20,0)');
@@ -495,6 +684,10 @@ export function objectAt(x, y) {
   if (x >= TABLE.x - 12 && x <= TABLE.x + TABLE.w + 12 && y >= TABLE.y - 12 && y <= TABLE.y + TABLE.h + 12) {
     return 'drinks';
   }
+  if (x >= SPEAKER.x - 8 && x <= SPEAKER.x + SPEAKER.w + 8 && y >= SPEAKER.y - 8 && y <= SPEAKER.y + SPEAKER.h + 8) {
+    return 'speaker';
+  }
+  if (x >= GUITAR.x - 26 && x <= GUITAR.x + 26 && y >= GUITAR.top - 8 && y <= GUITAR.bottom + 4) return 'guitar';
   if (x >= 262 && x <= 340 && y >= 104 && y <= 160 && Math.hypot(x - 300, y - 138) < 22) return 'smoke';
   return null;
 }

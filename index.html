@@ -38,6 +38,11 @@
 
   <div id="stage">
     <canvas id="cv" width="360" height="600"></canvas>
+    <div id="alc" class="hidden" data-stage="0" aria-label="Уровень опьянения">
+      <span class="alc-ico">🍹</span>
+      <div class="alc-track"><i id="alcFill"></i></div>
+      <span id="alcLbl">чуть-чуть</span>
+    </div>
     <div id="toast" role="status" aria-live="polite"></div>
   </div>
 
@@ -58,7 +63,7 @@
     <button data-act="dance"><span class="ico">💃</span><span class="lbl">Танцы</span></button>
     <button data-act="laugh"><span class="ico">😂</span><span class="lbl">Смех</span></button>
     <button data-act="vibe"><span class="ico">✨</span><span class="lbl">Вайб</span></button>
-    <button data-act="sound" id="soundBtn"><span class="ico">🔊</span><span class="lbl">Бит</span></button>
+    <button data-act="sound" id="soundBtn" title="Тап: следующий трек. Удержи: звук вкл/выкл"><span class="ico">🔊</span><span class="lbl">Бит</span></button>
   </nav>
 </section>
 

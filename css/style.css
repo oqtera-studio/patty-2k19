@@ -180,8 +180,57 @@ html, body {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, .1), 0 10px 40px rgba(0, 0, 0, .6);
   touch-action: none;
   cursor: pointer;
+  will-change: filter, transform;
 }
+/* шкала опьянения: поверх сцены, не меняет раскладку и не размывается вместе с канвасом */
+#alc {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: rgba(15, 8, 28, .72);
+  border: 1px solid rgba(255, 255, 255, .14);
+  font-size: 12px;
+  pointer-events: none;
+}
+.alc-track {
+  width: 60px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, .14);
+  overflow: hidden;
+}
+.alc-track i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #ffd27a, #ff9a4a);
+  transition: width .3s linear;
+}
+#alc[data-stage="1"] .alc-track i { background: linear-gradient(90deg, #ffb25a, #ff6fb5); }
+#alc[data-stage="2"] .alc-track i { background: linear-gradient(90deg, #ff6fb5, #a06bff); }
+#alcLbl { font-weight: 600; opacity: .9; min-width: 4.8em; }
+
+/* «мыльница»: мягкая виньетка поверх сцены */
+#stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(70% 60% at 50% 50%, rgba(255, 190, 220, 0) 40%, rgba(120, 60, 160, .35) 100%);
+  opacity: 0;
+  transition: opacity 1.5s;
+}
+#stage.soap::after { opacity: 1; }
+
 #toast {
+  z-index: 3;
   position: absolute;
   left: 50%;
   top: 10px;

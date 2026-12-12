@@ -33,11 +33,14 @@ export const SPOTS = {
   smoke: { x: 276, y: 118, label: 'балкон' },        // у перил, справа
   doorRoom: { x: 180, y: 220 },
   doorBalcony: { x: 180, y: 152 },
+  guitar: { x: 292, y: 498 },                        // где стоит игрок у гитары
 };
 
 export const TABLE = { x: 262, y: 360, w: 76, h: 72 };
 export const LAMP = { x: 318, y: 236 };
 export const SPEAKER = { x: 22, y: 236, w: 32, h: 62 };
+// Гитара стоит в правом нижнем углу комнаты (гриф вверх, корпус внизу)
+export const GUITAR = { x: 322, top: 452, bottom: 580 };
 
 // Реплики-подсказки в чате
 export const QUICK_PHRASES = [
@@ -54,6 +57,20 @@ export const DUR = {
   drinkHold: 9000,
   smokeHold: 11000,
   bubble: 5200,
+  strum: 700,
+};
+
+// Опьянение: шкала 0..100. Каждый глоток добавляет sip, со временем шкала падает.
+//   wobbleAt — «лёгкое расплывание» на несколько секунд после глотка
+//   soapAt   — «мыльница»: сильное размытие, проходит через soapMs после последнего глотка
+export const ALC = {
+  sip: 10,
+  decay: 1.0,        // единиц в секунду
+  wobbleAt: 30,
+  soapAt: 70,
+  wobbleMs: 4500,
+  soapMs: 60000,
+  max: 100,
 };
 
 export function zoneOf(y) {

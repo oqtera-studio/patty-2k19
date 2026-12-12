@@ -1,13 +1,14 @@
 // Игровое состояние. Все действия игрока идут через методы Game,
 // а наружу (в сеть) уходят только сообщения — подмена net.js на PeerJS ничего здесь не ломает.
 
-import { MAX_PLAYERS, SPOTS, LAYOUT, clamp, zoneOf } from './config.js';
+import { MAX_PLAYERS, SPOTS, LAYOUT, ALC, GUITAR, clamp, smooth, zoneOf } from './config.js';
 import { Player, makeLook, planRoute } from './player.js';
 import * as scene from './scene.js';
 import * as particles from './particles.js';
 import * as audio from './audio.js';
 
-const ACTS = new Set(['dance', 'laugh', 'vibe', 'drink', 'smoke']);
+// Действия, которые видят остальные игроки (гитара уходит в сеть как 'strum')
+const ACTS = new Set(['dance', 'laugh', 'vibe', 'drink', 'smoke', 'strum']);
 
 function cleanText(s, max) {
   return String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -20,12 +21,27 @@ export class Game {
     this.me = null;
     this.mood = 0;
     this._sentMood = -1;
-    this.onEvent = null; // (type, player) => void
+    this._lastStrum = 0;
+
+    // опьянение: сугубо локальное, в сеть не уходит
+    this.alc = 0;
+    this.inSoap = false;
+    this.soapStart = 0;
+    this.soapUntil = 0;
+    this.wobbleStart = 0;
+    this.wobbleUntil = 0;
+
+    this.onEvent = null;   // (type, payload) => void: join | leave | tipsy | soap | sober | hint
+    this.onSpeaker = null; // тап по колонке в комнате
     net.onMessage((msg) => this.handleNet(msg));
   }
 
   get count() {
     return this.players.size;
+  }
+
+  emit(type, payload) {
+    if (this.onEvent) this.onEvent(type, payload);
   }
 
   // ---------- вход ----------
@@ -61,7 +77,7 @@ export class Game {
         if (!p) {
           p = new Player({ id: msg.id, nick, look: msg.look || makeLook(nick), x: +msg.x || 180, y: +msg.y || 260 });
           this.players.set(msg.id, p);
-          if (this.onEvent) this.onEvent('join', p);
+          this.emit('join', p);
         }
         if (!msg.reply) {
           this.net.send({ t: 'join', reply: true, nick: this.me.nick, look: this.me.look, x: this.me.x, y: this.me.y });
@@ -84,14 +100,19 @@ export class Game {
       }
       case 'act': {
         const p = this.players.get(msg.id);
-        if (p && ACTS.has(msg.type)) p.doAction(msg.type, now);
+        if (!p || !ACTS.has(msg.type)) return;
+        p.doAction(msg.type, now);
+        if (msg.type === 'strum') {
+          audio.guitar(0.5); // чужая гитара слышна тише
+          scene.pluckGuitar(now / 1000);
+        }
         break;
       }
       case 'leave': {
         const p = this.players.get(msg.id);
         if (p) {
           this.players.delete(msg.id);
-          if (this.onEvent) this.onEvent('leave', p);
+          this.emit('leave', p);
         }
         break;
       }
@@ -114,7 +135,11 @@ export class Game {
     const obj = scene.objectAt(x, y);
     if (obj === 'drinks') this.perform('drink');
     else if (obj === 'smoke') this.perform('smoke');
-    else this.moveTo(x, y);
+    else if (obj === 'guitar') this.perform('guitar');
+    else if (obj === 'speaker') {
+      particles.spawn('note', x, y - 8);
+      if (this.onSpeaker) this.onSpeaker();
+    } else this.moveTo(x, y);
   }
 
   near(spot, r) {
@@ -124,12 +149,23 @@ export class Game {
 
   perform(type) {
     const me = this.me;
-    if (!me || !ACTS.has(type)) return;
+    if (!me) return;
+    if (type === 'guitar') {
+      this.playGuitar();
+      return;
+    }
+    if (!ACTS.has(type)) return;
     const now = performance.now();
 
-    if (type === 'drink' && !this.near(SPOTS.drinks, 40)) {
-      this.moveTo(SPOTS.drinks.x, SPOTS.drinks.y, () => this.perform('drink'));
-      return;
+    if (type === 'drink') {
+      if (me.hold && me.hold.type === 'drink') {
+        this.emit('hint', 'Сначала допей 🥤');
+        return;
+      }
+      if (!this.near(SPOTS.drinks, 40)) {
+        this.moveTo(SPOTS.drinks.x, SPOTS.drinks.y, () => this.perform('drink'));
+        return;
+      }
     }
     if (type === 'smoke' && !(zoneOf(me.y) === 'balcony' && this.near(SPOTS.smoke, 40))) {
       this.moveTo(SPOTS.smoke.x, SPOTS.smoke.y, () => this.perform('smoke'));
@@ -139,6 +175,25 @@ export class Game {
     if (type === 'smoke') me.facing = -1;
     me.doAction(type, now);
     this.net.send({ t: 'act', type });
+  }
+
+  // Подойти к гитаре, дёрнуть струны и пойти дальше
+  playGuitar() {
+    const me = this.me;
+    if (!me) return;
+    if (zoneOf(me.y) !== 'room' || !this.near(SPOTS.guitar, 42)) {
+      this.moveTo(SPOTS.guitar.x, SPOTS.guitar.y, () => this.playGuitar());
+      return;
+    }
+    const now = performance.now();
+    if (now - this._lastStrum < 350) return;
+    this._lastStrum = now;
+    me.facing = 1;
+    me.doAction('strum', now);
+    this.net.send({ t: 'act', type: 'strum' });
+    audio.guitar(1);
+    scene.pluckGuitar(now / 1000);
+    particles.spawn('note', GUITAR.x - 6, GUITAR.top + 70);
   }
 
   say(text) {
@@ -158,10 +213,73 @@ export class Game {
     else this.moveTo(180, 300);
   }
 
+  // ---------- опьянение ----------
+  // 1-я стадия: после нескольких глотков экран на несколько секунд расплывается и покачивается.
+  // 2-я стадия («мыльница»): сильная расфокусировка, держится soapMs после последнего глотка.
+  addAlcohol(amount, now) {
+    const prev = this.alc;
+    this.alc = Math.min(ALC.max, this.alc + amount);
+    if (this.inSoap) this.soapUntil = now + ALC.soapMs;
+    if (this.alc >= ALC.soapAt) {
+      if (!this.inSoap) {
+        this.inSoap = true;
+        this.soapStart = now;
+        this.emit('soap');
+      }
+      this.soapUntil = now + ALC.soapMs;
+    } else if (this.alc >= ALC.wobbleAt && !this.inSoap) {
+      this.wobbleStart = now;
+      this.wobbleUntil = now + ALC.wobbleMs;
+      if (prev < ALC.wobbleAt) this.emit('tipsy');
+    }
+  }
+
+  alcStage() {
+    if (this.inSoap) return 2;
+    return this.alc >= ALC.wobbleAt ? 1 : 0;
+  }
+
+  // Параметры визуального эффекта на текущий момент (применяются к канвасу в main.js)
+  fx(now) {
+    let soap = 0;
+    if (this.inSoap) {
+      const inK = smooth(clamp((now - this.soapStart) / 2500, 0, 1));
+      const outK = smooth(clamp((this.soapUntil - now) / 8000, 0, 1));
+      soap = Math.min(inK, outK);
+    }
+    let wob = 0;
+    if (now < this.wobbleUntil) {
+      wob = Math.sin(Math.PI * clamp((now - this.wobbleStart) / (this.wobbleUntil - this.wobbleStart), 0, 1));
+    }
+    const sway = soap + wob * 0.8;
+    return {
+      soap,
+      wob,
+      blur: soap * 4.2 + wob * 1.6,
+      rot: Math.sin(now / 950) * 1.3 * sway,
+      dx: Math.sin(now / 1300 + 1) * 5 * sway,
+      dy: Math.cos(now / 1700) * 3 * sway,
+      scale: 1 + 0.012 * soap * Math.sin(now / 2100),
+      sat: 1 + 0.28 * soap + 0.1 * wob,
+      contrast: 1 - 0.1 * soap,
+      bright: 1 + 0.05 * soap,
+    };
+  }
+
   // ---------- кадр ----------
   update(dt, now) {
     for (const p of this.players.values()) p.update(dt, now);
     particles.update(dt);
+
+    this.alc = Math.max(0, this.alc - ALC.decay * dt);
+    if (this.me) {
+      const sips = this.me.pollSips(now);
+      if (sips) this.addAlcohol(sips * ALC.sip, now);
+    }
+    if (this.inSoap && now >= this.soapUntil) {
+      this.inSoap = false;
+      this.emit('sober');
+    }
 
     if (this.me) {
       const target = clamp((LAYOUT.roomTop - this.me.y) / (LAYOUT.roomTop - 150), 0, 1);

@@ -34,6 +34,12 @@ export function spawn(kind, x, y, o = {}) {
       p.size = 12;
       p.seed = Math.random() * 6.28;
       break;
+    case 'ember':
+      p.life = 0.8 + Math.random() * 0.7;
+      p.vx = (Math.random() - 0.5) * 16;
+      p.vy = -4 + Math.random() * 14;
+      p.seed = Math.random() * 6.28;
+      break;
     case 'text':
       p.life = o.life || 1.3;
       p.vx = o.vx ?? (Math.random() - 0.5) * 10;
@@ -77,6 +83,15 @@ export function draw(ctx) {
       ctx.beginPath();
       ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
       ctx.fill();
+    } else if (p.kind === 'ember') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 1 - k;
+      ctx.fillStyle = '#ff9a3c';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     } else {
       ctx.save();
       ctx.globalAlpha = Math.max(0, 1 - k * k);
